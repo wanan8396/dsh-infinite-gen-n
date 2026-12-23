@@ -6,15 +6,37 @@
 // 注意：disabled 的 !!js 表达式是 YAML 方言，JS 版用启动时求值代替。
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname, parse as parsePath } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const IS_WIN = process.platform === "win32";
 const _require = createRequire(import.meta.url);
-const SEARCH_ROOTS = [process.env.DSH_INSTALL_DIR, process.env.DSH_PROFILE_DIR]
-  .filter((value) => typeof value === "string" && value.length > 0);
+const _pluginDir = dirname(fileURLToPath(import.meta.url));
+
+// 宿主安装根的候选：显式环境变量优先；再沿插件自身目录向上找 node_modules/@deepseek-ai。
+// 旧实现只看 DSH_INSTALL_DIR / DSH_PROFILE_DIR，两个都没设时所有可选行都会被误判成
+// 不可用（0.4 的 web profile 不走这两个变量）。沿祖先目录扫描只依赖 Node 的解析规则，
+// 宿主是 npm 全局安装、pnpm store 或 profile 的 @local 符号链接都能命中。
+function ancestorRoots(start) {
+  const out = [];
+  let dir = start;
+  for (let i = 0; i < 12; i += 1) {
+    out.push(dir);
+    const parent = dirname(dir);
+    if (parent === dir || parent === parsePath(dir).root) break;
+    dir = parent;
+  }
+  return out;
+}
+const SEARCH_ROOTS = [
+  process.env.DSH_INSTALL_DIR,
+  process.env.DSH_PROFILE_DIR,
+  process.env.DSH_HOME,
+  ...ancestorRoots(_pluginDir),
+].filter((value) => typeof value === "string" && value.length > 0);
 
 /**
- * 判断可选工具包在宿主/Profile 中是否真的可加载。
+ * 判断工具包在宿主/Profile 中是否真的可加载。
  * 预设里一个启用但无法加载的行会让整个预设被判 BROKEN，UI 会直接隐藏它；
  * 因此对 office/schedule 这类可选行，能解析才启用，不能解析则显式 disabled。
  * GENN_OFFICE=1 / GENN_OFFICE=0（或 GENN_SCHEDULE）可强制覆盖自动判断。
@@ -40,6 +62,14 @@ function optionalEnabled(envName, packageName) {
   if (value === "0") return false;
   return hasOptionalPackage(packageName);
 }
+
+// 0.4.0 移除了 workflow / Ralph 系列包（dsh-workflow-ptc、dsh-tool-workflow、
+// dsh-workflow、dsh-tool-ralph、dsh-experimental-ralph-bundle）。预设里仍带着这些行时，
+// registry 激活会报 `BROKEN ... workflow-ptc: never started`，整个 armor 预设从 UI 消失。
+// 这些行按运行中的宿主实际提供的包条件化：0.4 自动去掉 workflow 行，0.3.x 保留。
+const HAS_WORKFLOW_PTC = hasOptionalPackage("@deepseek-ai/dsh-workflow-ptc");
+const HAS_TOOL_WORKFLOW = hasOptionalPackage("@deepseek-ai/dsh-tool-workflow");
+const HAS_WORKFLOW = HAS_WORKFLOW_PTC || HAS_TOOL_WORKFLOW;
 
 const HAS_OFFICE = optionalEnabled("GENN_OFFICE", "@deepseek-ai/dsh-tool-office");
 const HAS_DOCUMENT = optionalEnabled("GENN_DOCUMENT", "@deepseek-ai/dsh-tool-document");
@@ -190,9 +220,9 @@ export const ROWS = [
     "id": "delegation",
     "name": "cordis:group",
     "group": true,
-    "isolate": {
+    "isolate": HAS_WORKFLOW ? {
       "workflowEngine": true
-    },
+    } : {},
     "config": [
       {
         "id": "tool-subagent-control",
@@ -222,13 +252,15 @@ export const ROWS = [
       {
         "id": "workflow-ptc",
         "name": "@deepseek-ai/dsh-workflow-ptc",
+        "disabled": !HAS_WORKFLOW_PTC,
         "config": {
           "provider": "spawn"
         }
       },
       {
         "id": "tool-workflow",
-        "name": "@deepseek-ai/dsh-tool-workflow"
+        "name": "@deepseek-ai/dsh-tool-workflow",
+        "disabled": !HAS_TOOL_WORKFLOW
       }
     ]
   },

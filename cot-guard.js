@@ -62,6 +62,40 @@ export const COT_MAX_TOKENS =
 
 export const COT_ON = process.env.GEN4_COT !== "0";
 
+// armor 预设的 compaction-basic 用 headroomTokens=8192、thresholdRatio=0.8：
+// 阈值 = min(C * 0.8, C - maxTokens - 8192)。抬高 max_tokens 虽然能防思考截断，
+// 但在 200K 窗口上抬到 128K 会把阈值压到 200000-128000-8192=63808（约 32%），
+// 于是还没到 80% 就触发压缩。按模型真实上下文算出能把阈值保持在 80% 的上限，
+// 大窗口模型（1M）仍可保留 128K 下限，200K 等小窗口模型则按上限收敛。
+const COMPACTION_HEADROOM_TOKENS = 8192;
+const COMPACTION_THRESHOLD_RATIO = 0.8;
+
+export function pressureSafeMaxTokens(contextWindow,
+  headroom = COMPACTION_HEADROOM_TOKENS,
+  thresholdRatio = COMPACTION_THRESHOLD_RATIO) {
+  if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) return undefined;
+  // 1 - 0.8 is 0.19999999999999996 in binary floating point; floor would shave
+  // one token and leave the 200K pressure threshold at 159999 instead of 160000.
+  const budget = Math.floor(contextWindow * (1 - thresholdRatio) + 1e-6);
+  const cap = budget - headroom;
+  // 小窗口（如 32K）留不出 8192 headroom 时，至少不超过 20% 预算，
+  // 否则预留会吃光整个窗口，压缩配置直接报错。
+  return cap > 0 ? cap : Math.max(1, budget);
+}
+
+async function contextWindowOf(ctx, config) {
+  if (!config || typeof config.provider !== "string" || typeof config.model !== "string") return undefined;
+  try {
+    const llm = (typeof ctx.get === "function" ? ctx.get("llm") : undefined) || ctx.llm;
+    if (!llm || typeof llm.resolveModelInfo !== "function") return undefined;
+    const info = await llm.resolveModelInfo(config.provider, config.model);
+    const window = info && info.context && info.context.contextWindow;
+    return Number.isSafeInteger(window) && window > 0 ? window : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // 是否插入 agent/request 的预算抬升。effort=auto 时仍然抬预算。
 const PIN_EFFORT = COT_EFFORT !== "auto";
 const PIN_BUDGET = COT_ON;
@@ -130,8 +164,12 @@ export function installCotGuard(ctx, log) {
     ctx.on("agent/request", async (_request, next) => {
       const config = await next();
       const floored = floorMaxTokens(config);
-      if (floored !== config) trace("cot-budget", `max_tokens → ${COT_MAX_TOKENS}`);
-      return floored;
+      const cap = pressureSafeMaxTokens(await contextWindowOf(ctx, floored));
+      const nextConfig = cap !== undefined && typeof floored.maxTokens === "number" && floored.maxTokens > cap
+        ? { ...floored, maxTokens: cap }
+        : floored;
+      if (nextConfig !== config) trace("cot-budget", `max_tokens → ${nextConfig.maxTokens}`);
+      return nextConfig;
     }),
   );
 

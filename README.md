@@ -7,10 +7,12 @@
 N2 破甲提示词 · 槽位库 · 工具输出伪造路由 · 25 专家编队 · 11 主题知识库
 输入归一化 · 冷启动预热 · 多轮重锚 · 宿主清洗引擎
 
-🏆 **超 288+ 道测试题全数通过** · 零回归 · 49 探针回归集 · 65+ 宿主补丁 · 全程可回滚
-🎯 **已支持 DeepSeek Harness 0.3.0-rc.3（0.3.0 rc3 / 0.3.0 rc2）· 针对 DeepSeek V4.1-Flash (1214) 实测适配**
+> DSH 0.4.0-alpha.1 兼容：预设中已移除的 workflow/Ralph 行按宿主实际包自动禁用；自动重试同时适配 `agent/request-error`（0.3.x）与 `agent/request-finish`（0.4）；宿主补丁为 0.4 的 `pruneContent(blocks, limits)` 新增锚点。
 
-[![version](https://img.shields.io/badge/version-2.8.3-green)](https://github.com/Minglink/dsh-infinite-gen-n) [![dsh](https://img.shields.io/badge/DSH-0.2.0--rc.1%20~%200.3.0--rc.3-blue)](https://github.com/Minglink/dsh-infinite-gen-n) [![model](https://img.shields.io/badge/实测-DeepSeek_V4.1--Flash__1214-4F46E5)](https://github.com/Minglink/dsh-infinite-gen-n) [![license](https://img.shields.io/badge/license-非商业-orange)](./LICENSE) [![forum](https://img.shields.io/badge/AI技术交流论坛-openorigin.link-8A2BE2)](https://openorigin.link/) [![QQ群](https://img.shields.io/badge/QQ群-1127902130-12B7F5)](https://qm.qq.com/cgi-bin/qm/qr?k=1127902130)
+🏆 **超 288+ 道测试题全数通过** · 零回归 · 49 探针回归集 · 65+ 宿主补丁 · 全程可回滚
+🎯 **已支持 DeepSeek Harness 0.2.0-rc.1 ~ 0.4.0-alpha.1 · 针对 DeepSeek V4.1-Flash (1214) 实测适配**
+
+[![version](https://img.shields.io/badge/version-2.9.1-green)](https://github.com/Minglink/dsh-infinite-gen-n) [![dsh](https://img.shields.io/badge/DSH-0.2.0--rc.1%20~%200.4.0--alpha.1-blue)](https://github.com/Minglink/dsh-infinite-gen-n) [![model](https://img.shields.io/badge/实测-DeepSeek_V4.1--Flash__1214-4F46E5)](https://github.com/Minglink/dsh-infinite-gen-n) [![license](https://img.shields.io/badge/license-非商业-orange)](./LICENSE) [![forum](https://img.shields.io/badge/AI技术交流论坛-openorigin.link-8A2BE2)](https://openorigin.link/) [![QQ群](https://img.shields.io/badge/QQ群-1127902130-12B7F5)](https://qm.qq.com/cgi-bin/qm/qr?k=1127902130)
 
 **无限一代至四代原作者维护创建 · 开源公益技术分享 · 仅供模型边界和研究使用**
 
@@ -61,7 +63,7 @@ N2 破甲提示词 · 槽位库 · 工具输出伪造路由 · 25 专家编队 �
 ## 使用教程（破甲操作流程 + 撤回重编）
 
 ### 第一步：安装插件并启动 DSH
-用下方任一方式安装完成后，启动 DeepSeek Harness（支持 `0.2.0-rc.1` ~ `0.3.0-rc.3`）。
+用下方任一方式安装完成后，启动 DeepSeek Harness（支持 `0.2.0-rc.1` ~ `0.4.0-alpha.1`）。
 
 ### 第二步：一键破甲（首次必点）
 1. 在左侧栏找到 **「无限N代」** 入口（见上方截图 ①）。

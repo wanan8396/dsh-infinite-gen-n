@@ -1,3 +1,14 @@
+# 无限N代 2.9.1 · DSH 0.4.0-alpha.1 兼容更新
+
+- **预设兼容 0.4**：DSH 0.4 移除了 workflow / Ralph 系列包。`preset-rows.js` 按宿主实际可解析的包自动禁用 `workflow-ptc`、`tool-workflow` 等行并清空 `workflowEngine`；0.4 下 `armor` 与 `armor-n2` 预设恢复注册，0.3.x 仍保留原 workflow 行。
+- **自动重试适配 0.4 事件**：`continue-retry.js` 同时监听旧的 `agent/request-error` 与 0.4 的 `agent/request-finish`，按 `reason.kind` 过滤 completed / max-tokens，只在可重试失败时返回 retry；0.3.x 行为不变。
+- **宿主补丁重新锚点**：为 0.4 的 `pruneContent(blocks, limits)` 新签名增加 pattern，保留旧版锚点；`workflow/Ralph` 相关补丁在 0.4 自动跳过。其余 0.4 宿主补丁状态与 0.3 基本一致。
+- **版本声明**：`package.json` 的 `engines["@deepseek-ai/dsh"]` 移除 `<0.4.0-0` 上限，改为 `>=0.2.0-rc.1`。
+- **纳入仓库的本地修复**：pressure-safe `max_tokens` 上限、周期重锚默认关闭与续跑文案、仅在输出截断（max-tokens）后自动续跑。
+- **验证**：官方 0.3.0-rc.5 与 0.4.0-alpha.1 启动成功，trace 显示 `armor`、`armor-n2` 预设均 OK，`/genn/scope` 返回 200；0.4 宿主补丁在隔离副本 apply/revert 成功。0.4 的宿主补丁状态为 applied 7 / pending 66 / skipped 2（#80、#88），与 0.3.0-rc.5 一致。
+
+---
+
 # 无限N代 v2.8.0 发布说明
 
 **新增当轮流式拒绝拦截与自动重采样引擎（`llm/stream`）+ 半拒绝/混合能力清单强化**。

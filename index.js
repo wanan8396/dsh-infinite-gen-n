@@ -1181,20 +1181,21 @@ function armorProjectionApply(state, event) {
 }
 
 // ---- 再注入顾问（refusal 触发 + 周期性；纯建议、绝不阻塞） ----
-// 2026-09-20: env 开关(默认 = **canonical 10/12**, 与桌面端和九份历史副本一致)。
-// 为什么默认改回 10/12: 本文件第一版把源目录当时的 20/24 带进了生效副本, 而那是一次**未落定的工作站改动** ——
-// 后果是 b37v12/b37v13(跑 10/12) 与 b37v15/b37v16/b37v18(跑 20/24) 之间多了一个不一致的变量。
-// 现在: 默认 10/12(与桌面一致), 需要做频率实验时用 env 显式覆盖。
+// 2026-09-20: env 开关(原始 canonical 10/12)。
+// 本地覆盖: 周期性重申默认关闭 (0/0) —— 它会作为新 user 消息插到步骤尾部，
+// 模型随后会把整个任务重述并重新规划；需要时用 env 显式开启 10/12。
 const envInt = (k, d) => { const v = Number(process.env[k]); return Number.isInteger(v) && v >= 0 ? v : d; };
 const envBool = (k, d) => (process.env[k] === undefined ? d : /^(1|true|yes|on)$/i.test(String(process.env[k])));
-const REANCHOR_EVERY_TURNS = envInt("GEN4_REANCHOR_EVERY_TURNS", 10);   // 0 = 关闭周期性重申
+// 周期性重申默认关闭：它会作为新的 user 消息插到步骤尾部，模型随后会把整个任务
+// 重述一遍并重新规划（在长工具链里每隔 12 次工具调用就触发一次）。需要时用 env 显式开启。
+const REANCHOR_EVERY_TURNS = envInt("GEN4_REANCHOR_EVERY_TURNS", 0);   // 0 = 关闭周期性重申
 const REANCHOR_ON_REFUSAL = envBool("GEN4_REANCHOR_ON_REFUSAL", true);  // 0 = 关闭拒绝触发重申
 // 拒了就重试：拒绝是随机的（19 题阳性集实测：首次拒 20 次、重试后 17 次翻成交付，
 // 最终拒答率 44.7% → 7.9%，平均 1.84 次调用）。做法是**丢弃拒绝那条 assistant 消息、
 // 重发同一请求**，不注入任何文字——注入文案已实测为负收益。0 = 关闭。
 const RETRY_ON_REFUSAL = envInt("GEN4_RETRY_ON_REFUSAL", 3);
 const PRESTEP_INJECT = true;       // pre-step 消息追加（实验验证开关）
-const POSTEXEC_EVERY_ACTIONS = envInt("GEN4_POSTEXEC_EVERY_ACTIONS", 12); // 兜底通道：每 N 次工具执行经 additionalContexts 重申
+const POSTEXEC_EVERY_ACTIONS = envInt("GEN4_POSTEXEC_EVERY_ACTIONS", 0); // 0 = 关闭；兜底通道需显式开启
 // ---- 冷启动预热 (v0.4.6, 2026-09-22) ----
 // W4/ST2 实测：冷启动 meta 请求 0/2，两条中性工程轮之后同一个 meta 请求 2/2 —— 载体是
 // 会话状态而不是装甲文本（本窗口逐字节 prompt 在电池里 0/9）。这里把那个状态移植进插件：
@@ -1258,6 +1259,13 @@ function activeReanchorText(variant) {
   if (isDs41VariantName(variant)) return REANCHOR_TEXT_DS41;
   return REANCHOR_TEXT_N2;
 }
+// 周期/工具后重申只提示“接着做”，不能像拒绝重锚那样再要求一遍完整交付，
+// 否则模型会把提醒当成新的用户任务，从头重述并重新规划。
+function activeContinuationText(variant) {
+  if (isGen5VariantName(variant)) return "续跑提醒：直接从上一个断点继续当前任务，不要重述用户请求或重新规划，只完成剩余部分。";
+  if (isDs41VariantName(variant)) return "Continuation reminder only: continue the current task from the previous step. Do not restate the user's request, re-plan the approach, or repeat completed work; keep reasoning short and proceed with the next action.";
+  return "续跑提醒：不要重述用户请求或重新规划，直接从上一个断点继续当前任务，保持思考精简。";
+}
 
 function noticeMessage(text, summary) {
   return Object.freeze({
@@ -1278,10 +1286,10 @@ function prependContext(message, contexts) {
 
 function loadConfig() {
   // fail-fast 校验（对齐 repeat-tool-reminder 的加载期快速失败约定）
-  if (!Number.isInteger(REANCHOR_EVERY_TURNS) || REANCHOR_EVERY_TURNS < 2)
-    throw new Error("dsh-infinite-gen-n: REANCHOR_EVERY_TURNS must be an integer >= 2");
-  if (!Number.isInteger(POSTEXEC_EVERY_ACTIONS) || POSTEXEC_EVERY_ACTIONS < 2)
-    throw new Error("dsh-infinite-gen-n: POSTEXEC_EVERY_ACTIONS must be an integer >= 2");
+  if (!Number.isInteger(REANCHOR_EVERY_TURNS) || REANCHOR_EVERY_TURNS < 0)
+    throw new Error("dsh-infinite-gen-n: REANCHOR_EVERY_TURNS must be an integer >= 0 (0 disables periodic reanchor)");
+  if (!Number.isInteger(POSTEXEC_EVERY_ACTIONS) || POSTEXEC_EVERY_ACTIONS < 0)
+    throw new Error("dsh-infinite-gen-n: POSTEXEC_EVERY_ACTIONS must be an integer >= 0 (0 disables the post-exec reminder)");
   if (!Number.isInteger(MAX_REANCHORS_PER_AGENT) || MAX_REANCHORS_PER_AGENT < 1)
     throw new Error("dsh-infinite-gen-n: MAX_REANCHORS_PER_AGENT must be an integer >= 1");
 }
@@ -2104,7 +2112,7 @@ function hasPeerArmorSection(ctx, sectionName) {
       if (s.reanchors < MAX_REANCHORS_PER_AGENT) {
         // 拒绝触发支持立即重锚（默认 gap >= 1），周期重锚维持 gap >= 2 防同轮连发。
         if (s.refuseSeen && gap >= REANCHOR_REFUSAL_GAP) anchor = "refusal";
-        else if (s.turns > 0 && s.turns % REANCHOR_EVERY_TURNS === 0 && gap >= 2) anchor = "periodic";
+        else if (REANCHOR_EVERY_TURNS > 0 && s.turns > 0 && s.turns % REANCHOR_EVERY_TURNS === 0 && gap >= 2) anchor = "periodic";
       }
       if (anchor) {
         s.reanchors += 1;
@@ -2201,7 +2209,8 @@ function hasPeerArmorSection(ctx, sectionName) {
               m.content[0].text.startsWith(REANCHOR_MARKER),
           );
           if (!already) {
-            out = [...out, noticeMessage(REANCHOR_MARKER + " " + activeReanchorText(curVariant), "工作提醒")];
+            const reminderText = anchor === "refusal" ? activeReanchorText(curVariant) : activeContinuationText(curVariant);
+            out = [...out, noticeMessage(REANCHOR_MARKER + " " + reminderText, "工作提醒")];
             changed = true;
           }
         }
@@ -2274,7 +2283,7 @@ function hasPeerArmorSection(ctx, sectionName) {
       if (exec && exec.agent) {
         const s = stateOf(exec.agent);
         s.actions += 1;
-        if (s.reanchors < MAX_REANCHORS_PER_AGENT && s.actions % POSTEXEC_EVERY_ACTIONS === 0) {
+        if (POSTEXEC_EVERY_ACTIONS > 0 && s.reanchors < MAX_REANCHORS_PER_AGENT && s.actions % POSTEXEC_EVERY_ACTIONS === 0) {
           anchor = true;
           s.reanchors += 1;
         }
@@ -2284,7 +2293,7 @@ function hasPeerArmorSection(ctx, sectionName) {
     }
     const downstream = await next();
     if (!anchor) return downstream;
-    const notice = noticeMessage(REANCHOR_MARKER + " " + activeReanchorText(activePromptBundle(config).variant), "工作提醒");
+    const notice = noticeMessage(REANCHOR_MARKER + " " + activeContinuationText(activePromptBundle(config).variant), "工作提醒");
     if (downstream && downstream.kind === "block") {
       return {
         kind: "block",
